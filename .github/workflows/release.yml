@@ -1,0 +1,188 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          architecture: x64
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Verify tag and version
+        run: python scripts/check_release_version.py --tag "${{ github.ref_name }}"
+
+      - name: Install pinned dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-release.txt -e ".[build]"
+
+      - name: Run regression suite
+        run: python scripts/run_tests.py
+
+      - name: Build Windows EXE
+        run: python scripts/build_exe.py
+
+      - name: Smoke-test packaged EXE
+        run: python scripts/test_packaged_exe.py --output build/exe-packaging-acceptance.json
+
+      - name: Stage npm payload
+        run: python scripts/stage_plugin_payload.py
+
+      - name: Validate npm package contents
+        working-directory: plugins/dsh-agent-panel-bundle
+        shell: pwsh
+        run: |
+          npm pack --dry-run --json --ignore-scripts |
+            Set-Content -LiteralPath "$env:RUNNER_TEMP\agent-panel-pack.json" -Encoding utf8
+          python ../../scripts/check_plugin_pack.py "$env:RUNNER_TEMP\agent-panel-pack.json"
+
+      - name: Verify checksums and prepare release assets
+        shell: pwsh
+        run: |
+          $dist = Join-Path $PWD "dist"
+          $plugin = Join-Path $PWD "plugins\dsh-agent-panel-bundle"
+          $exe = Join-Path $dist "agent-live-panel.exe"
+          $sidecar = Join-Path $dist "agent-live-panel.exe.sha256"
+          $expected = ((Get-Content -LiteralPath $sidecar -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+          $actual = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $staged = (Get-FileHash -LiteralPath (Join-Path $plugin "agent-live-panel.exe") -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected -or $staged -ne $actual) {
+            throw "EXE checksum validation failed"
+          }
+
+          Copy-Item -LiteralPath "THIRD_PARTY_NOTICES.md" -Destination (Join-Path $dist "THIRD_PARTY_NOTICES.md")
+          $bundle = Join-Path $env:RUNNER_TEMP "agent-live-panel-bundle"
+          New-Item -ItemType Directory -Path $bundle -Force | Out-Null
+          Copy-Item -LiteralPath $exe -Destination $bundle
+          Copy-Item -LiteralPath $sidecar -Destination $bundle
+          Copy-Item -LiteralPath "THIRD_PARTY_NOTICES.md" -Destination $bundle
+          Copy-Item -LiteralPath "licenses" -Destination (Join-Path $bundle "licenses") -Recurse
+          Compress-Archive -Path (Join-Path $bundle "*") -DestinationPath (Join-Path $dist "agent-live-panel-${{ github.ref_name }}-windows-x64.zip") -Force
+          Compress-Archive -Path "licenses" -DestinationPath (Join-Path $dist "agent-live-panel-licenses.zip") -Force
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-live-panel-windows-x64
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            dist/agent-live-panel.exe
+            dist/agent-live-panel.exe.sha256
+            dist/agent-live-panel-${{ github.ref_name }}-windows-x64.zip
+            dist/agent-live-panel-licenses.zip
+            dist/THIRD_PARTY_NOTICES.md
+            build/exe-packaging-acceptance.json
+
+  github-release:
+    needs: build-windows-x64
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-live-panel-windows-x64
+          path: release-assets
+
+      - name: Publish GitHub Release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(release-assets/dist/*)
+          if [ ${#assets[@]} -eq 0 ]; then
+            echo "::error::No release assets were downloaded"
+            exit 1
+          fi
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
+              --title "Agent Live Panel $GITHUB_REF_NAME" \
+              --generate-notes --verify-tag
+          fi
+
+  npm-publish:
+    needs: build-windows-x64
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-live-panel-windows-x64
+          path: release-assets
+
+      - name: Stage the same built EXE into the npm package
+        shell: bash
+        run: |
+          set -euo pipefail
+          plugin=plugins/dsh-agent-panel-bundle
+          cp release-assets/dist/agent-live-panel.exe "$plugin/agent-live-panel.exe"
+          cp release-assets/dist/agent-live-panel.exe.sha256 "$plugin/agent-live-panel.exe.sha256"
+          cp THIRD_PARTY_NOTICES.md "$plugin/THIRD_PARTY_NOTICES.md"
+          rm -rf "$plugin/licenses"
+          cp -R licenses "$plugin/licenses"
+          (cd "$plugin" && sha256sum -c agent-live-panel.exe.sha256)
+
+      - name: Attach provenance repository metadata in the CI workspace only
+        working-directory: plugins/dsh-agent-panel-bundle
+        run: |
+          npm pkg set repository.type=git \
+            repository.url="https://github.com/${GITHUB_REPOSITORY}.git" \
+            repository.directory=plugins/dsh-agent-panel-bundle
+
+      - name: Validate npm package contents
+        working-directory: plugins/dsh-agent-panel-bundle
+        run: |
+          npm pack --dry-run --json --ignore-scripts > "$RUNNER_TEMP/agent-panel-pack.json"
+          python3 "$GITHUB_WORKSPACE/scripts/check_plugin_pack.py" "$RUNNER_TEMP/agent-panel-pack.json"
+
+      - name: Require npm publish token
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "::error::Configure the npm environment or repository secret NPM_TOKEN before pushing a release tag."
+            exit 1
+          fi
+
+      - name: Publish npm package
+        working-directory: plugins/dsh-agent-panel-bundle
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public --provenance

@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          architecture: x64
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install pinned dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-release.txt -e ".[build]"
+
+      - name: Check version consistency
+        run: python scripts/check_release_version.py
+
+      - name: Run regression suite
+        run: python scripts/run_tests.py
+
+      - name: Build Windows EXE
+        run: python scripts/build_exe.py
+
+      - name: Smoke-test packaged EXE
+        run: python scripts/test_packaged_exe.py --output build/exe-packaging-acceptance.json
+
+      - name: Stage npm payload
+        run: python scripts/stage_plugin_payload.py
+
+      - name: Validate npm package contents
+        working-directory: plugins/dsh-agent-panel-bundle
+        shell: pwsh
+        run: |
+          npm pack --dry-run --json --ignore-scripts |
+            Set-Content -LiteralPath "$env:RUNNER_TEMP\agent-panel-pack.json" -Encoding utf8
+          python ../../scripts/check_plugin_pack.py "$env:RUNNER_TEMP\agent-panel-pack.json"
+
+      - name: Upload test and package evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-windows-x64-evidence
+          if-no-files-found: ignore
+          path: |
+            build/exe-packaging-acceptance.json
+            dist/agent-live-panel.exe.sha256

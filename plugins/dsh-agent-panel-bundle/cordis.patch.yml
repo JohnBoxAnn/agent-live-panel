@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-agent-panel
+      name: '@dealcard/dsh-agent-panel'
+      config: {}

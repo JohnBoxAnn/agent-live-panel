@@ -1,0 +1,51 @@
+{
+  "name": "@dealcard/dsh-agent-panel",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness plugin for the independent Agent Live Panel: concise public Agent progress reporting, runtime watchdog coverage, main-view Session following, and a bundled Windows x64 panel executable.",
+  "license": "Apache-2.0",
+  "author": "dealcard",
+  "type": "module",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "dsh-bundle",
+    "agent-panel",
+    "live-panel",
+    "progress",
+    "watchdog"
+  ],
+  "os": ["win32"],
+  "cpu": ["x64"],
+  "engines": {"dsh": "^0.3.0-rc.5"},
+  "publishConfig": {"access": "public"},
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "autostart.js",
+    "watchdog.js",
+    "agent-live-panel.exe",
+    "agent-live-panel.exe.sha256",
+    "THIRD_PARTY_NOTICES.md",
+    "licenses",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "skills",
+    "icon.svg",
+    "README.md",
+    "README.en.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {"patch": "./cordis.patch.yml", "platforms": ["win32"]},
+    "client": {"platform": "web", "immediately": true, "inject": ["@deepseek-ai/dsh-client-ui-session"]}
+  }
+}

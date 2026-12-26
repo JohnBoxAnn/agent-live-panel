@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Agent Live Panel bridge",
+    "description": "Lets each Agent publish concise public progress and outcomes under its runtime-injected identity. The panel follows the current DSH main-view Session and shows its real session title. At plugin load, DSH automatically starts the independent panel and tray; a missing or failed service only logs diagnostics and never affects DSH. Independent local channels and per-Agent heartbeat/watchdog coverage are included, with identity-aware deduplication and no broadcast of private reasoning.",
+    "detail": "docs/DETAIL.md"
+  }
+}
