@@ -172,7 +172,22 @@ jobs:
           npm pack --dry-run --json --ignore-scripts > "$RUNNER_TEMP/agent-panel-pack.json"
           python3 "$GITHUB_WORKSPACE/scripts/check_plugin_pack.py" "$RUNNER_TEMP/agent-panel-pack.json"
 
+      - name: Check whether this version is already published on npm
+        id: npm_version
+        working-directory: plugins/dsh-agent-panel-bundle
+        run: |
+          set -euo pipefail
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          if npm view "${name}@${version}" version >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "$name@$version is already published; skipping npm publish."
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Require npm publish token
+        if: steps.npm_version.outputs.published != 'true'
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
@@ -182,6 +197,7 @@ jobs:
           fi
 
       - name: Publish npm package
+        if: steps.npm_version.outputs.published != 'true'
         working-directory: plugins/dsh-agent-panel-bundle
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
