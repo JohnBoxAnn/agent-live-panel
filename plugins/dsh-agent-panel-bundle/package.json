@@ -1,6 +1,6 @@
 {
   "name": "@dealcard/dsh-agent-panel",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DeepSeek Harness plugin for the independent Agent Live Panel: concise public Agent progress reporting, runtime watchdog coverage, main-view Session following, and a bundled Windows x64 panel executable.",
   "license": "Apache-2.0",
   "author": "dealcard",
@@ -17,7 +17,7 @@
   ],
   "os": ["win32"],
   "cpu": ["x64"],
-  "engines": {"dsh": "^0.3.0-rc.5"},
+  "engines": {"dsh": "^0.3.0-rc.5 || ^0.4.0-rc.1"},
   "publishConfig": {"access": "public"},
   "exports": {
     ".": "./index.js",

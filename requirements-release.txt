@@ -1,4 +1,4 @@
-# Exact dependency versions used for the verified Windows x64 0.1.0 build.
+# Exact dependency versions used for the verified Windows x64 0.1.1 build.
 # Keep this list in sync with docs/EXE_PACKAGING.md when upgrading.
 altgraph==0.17.5
 packaging==26.4

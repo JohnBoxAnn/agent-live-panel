@@ -1,6 +1,6 @@
 # Agent Live Panel 单文件 EXE
 
-当前公开版本：**Agent Live Panel 0.1.0**（首个开源版本）。构建产物是 `agent-live-panel.exe`（Windows x64 单文件，约 16.9 MiB）及同名 `.sha256` 文件。它内嵌 CPython 3.13、HTTP/SSE 服务、CLI 与 Pillow/pywin32 渲染器，目标机不需要安装 Python、项目文件或虚拟环境。
+当前公开版本：**Agent Live Panel 0.1.1**（0.1.0 为首个公开版本）。构建产物是 `agent-live-panel.exe`（Windows x64 单文件，约 16.9 MiB）及同名 `.sha256` 文件。它内嵌 CPython 3.13、HTTP/SSE 服务、CLI 与 Pillow/pywin32 渲染器，目标机不需要安装 Python、项目文件或虚拟环境。
 
 **源码仓库不保存 EXE、SHA-256 或构建目录。** 正式产物由 [发布工作流](../.github/workflows/release.yml) 从版本标签对应的提交构建：产物先作为 GitHub Actions artifact 保存，再上传到 GitHub Release，并在 npm 发布时放入 `@dealcard/dsh-agent-panel` 包中。两个渠道使用同一次构建的结果。插件加载时的失败降级与托盘选项见 [DSH 插件技术说明](../plugins/dsh-agent-panel-bundle/docs/DETAIL.md)。
 
@@ -11,7 +11,7 @@
 | `agent-live-panel.exe` | 冻结态默认命令为 `start`：启动后台服务，随后启动托盘渲染器，输出 JSON 后返回。 |
 | `agent-live-panel.exe start` | 与无参数相同；`--no-overlay` 只启动后台服务。`--reset-ui` 重置渲染器外观状态。 |
 | `agent-live-panel.exe serve` | 在当前进程前台运行 HTTP/SSE 服务，stdout/stderr 留在调用终端；Ctrl+C 可退出。 |
-| `agent-live-panel.exe --version` | 输出 `agent-live-panel.exe 0.1.0`。 |
+| `agent-live-panel.exe --version` | 输出 `agent-live-panel.exe 0.1.1`。 |
 | `agent-live-panel.exe status/publish/snapshot/events/heartbeat/mode/stop` | 与源码 CLI 相同的接口和参数。 |
 
 `--home` 和 `--url` 是全局参数，要写在子命令之前；`--port` 属于 `start`/`serve`，写在子命令之后。默认状态目录仍是 `%LOCALAPPDATA%\AgentPanel`，`AGENT_PANEL_HOME` 环境变量可覆盖。
@@ -72,8 +72,8 @@ python -m venv .venv
 
 脚本把 EXE 复制到临时目录，使用临时状态目录、随机空闲 loopback 端口，并移除 `PYTHONPATH`/`PYTHONHOME`/`VIRTUAL_ENV`、把 `PATH` 仅保留 Windows 系统目录。它不会访问默认端口或用户的 `%LOCALAPPDATA%\AgentPanel`。验收记录写入被忽略的 `build/` 或 `results/`，不进入源码仓库；CI 会将其作为 workflow artifact 保存。
 
-1. `--version` 可用，版本为 `0.1.0`。
-2. 前台 `serve` 的 `/health` 返回 `service:"agent-live-panel"`、`protocol:"agent_panel.v1"`、版本 `0.1.0` 与 `features.dsh_session_follow:true`；自动创建 token 和 SQLite 数据库，无可见 console 窗口。
+1. `--version` 可用，版本为 `0.1.1`。
+2. 前台 `serve` 的 `/health` 返回 `service:"agent-live-panel"`、`protocol:"agent_panel.v1"`、版本 `0.1.1` 与 `features.dsh_session_follow:true`；自动创建 token 和 SQLite 数据库，无可见 console 窗口。
 3. 打包版 CLI 的 `publish`（含 `agent_id`/`agent_name`）、`snapshot`、`events`、模式请求/释放均正常。
 4. `stop` 后重启同一状态目录：事件数、token、已发布状态保留。
 5. `start --no-overlay` 的启动器退出后服务仍存活；打包版 `status` 正常；日志显示服务在隐藏 console 中运行。

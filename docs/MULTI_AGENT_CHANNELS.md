@@ -1,6 +1,6 @@
-# 多 Agent 身份、父子关系与频道切换（当前服务 0.1.0）
+# 多 Agent 身份、父子关系与频道切换（当前服务 0.1.1）
 
-> **状态：已实现。** 当前服务版本 `0.1.0`，DSH 插件版本 `0.1.0`；协议名仍是 `agent_panel.v1`，身份字段均为向后兼容的 additive 扩展。线路细节以 [AGENT_PANEL_PROTOCOL.md](AGENT_PANEL_PROTOCOL.md) 为准。当前测试清单共 **197 项**（Python 137：29+28+10+7+30+33；Node 60=看门狗 42+自动启动 10+会话跟随桥 8）。
+> **状态：已实现。** 当前服务版本 `0.1.1`，DSH 插件版本 `0.1.1`；协议名仍是 `agent_panel.v1`，身份字段均为向后兼容的 additive 扩展。线路细节以 [AGENT_PANEL_PROTOCOL.md](AGENT_PANEL_PROTOCOL.md) 为准。当前测试清单共 **203 项**（Python 142：29+31+10+7+30+35；Node 61=看门狗 42+自动启动 10+会话跟随桥 9）。
 >
 > **信任边界：** 这是本机可信写者之间的逻辑隔离，不是凭证级安全。所有人共用本机 bearer token，持有者可声明任意合法身份、读取全局数据；服务校验格式、回显及父子一致性，但不提供多租户授权。
 
@@ -34,6 +34,8 @@
 
 ## 4. 展示模型与本地频道切换（已实现）
 
+本节的三格队列规则适用于 `agent` 模式。启用扩展模式的本地构建中，`game` 只用总览 `*` 汇总 `game.*` 和所有 Agent 的公开进度、计划与结果，最多显示 5 张，稳定后保留最新 3 张。运行时心跳只显示结束通知，详见[呈现模式与信息流](AGENT_PANEL_PROTOCOL.md#呈现模式租约与本地-agent-频道)。
+
 - **Agent 本地频道**：`agent_id/agent_name` 进入 `PanelMessage`，渲染频道目录由快照 `agents` 与全部可见活跃事件共同生成，不从当前三条结果反推。原始目录按稳定顺序保存；**菜单显示顺序**则把根/兄弟按 `online:true` 优先、`last_wall_ms` 降序（`@legacy` 最后）排，确保当前活跃会话出现在第一页，且在线项带绿点。`*` 是保留的只读汇总视图，菜单显示 **“全部（总览）”**，不是发布频道；Agent 始终只发布到自身 `agent_id` 频道。只有一个实际频道（单个 Agent 或纯旧数据）时保持原两按钮、几何、无身份标签和等价行为；多个实际频道时卡片元信息显示轻量 Agent 名称，长名省略且不挤压年龄/正文，消息/看门狗缓存键包含身份。
 - **第三按钮与菜单**：仅 Agent 模式且 `agent_channels > 1` 时出现频道按钮，位于收起、模式按钮下；其他模式隐藏并忽略频道点击。频道菜单首行是 `全部（总览）`，其后按活跃/最近顺序列根会话并显示在线状态点；**子代理默认逐级折叠不占页位**。父行右侧 `tree_toggle:<id>` 小命中区（24px）显示 `+`/`−`，点击只展开/收起该层直接子级，不改变当前选择、不关闭菜单；子级自己的 `+` 再展开下一层。选中子代理打开菜单时会自动展开祖先路径。重名（含真实名称叫“全部”）追加短稳定 ID 消歧；每页 5 项只计可见节点，全部命中与绘制都在 `160×264` 控制画布内，重开定位到已选项所在页。模式菜单与频道菜单互斥。频道选择只改本地 `selected_agent_id` 并写 `renderer_ui.json`，不调用模式 API、不创建/释放租约；模式与频道正交。
 - **自动跟随当前 DSH Session**：v1.15 的 DSH Web Client 从 `ctx.sessions.list` 读取 `retainedBy.mainView>0` 的会话及 `title`，通过 Host 鉴权路由同步到面板服务。服务持久化 `current_session` 与单调整数 `revision`（仅当前 Agent.id 改变时递增），渲染器把已处理的 `(agent_id,revision)` 记为 `renderer_ui.json.dsh_current_agent_id/dsh_current_revision`。首次拿到 DSH 当前会话（包括从旧版升级、旧手动 pin 没有 DSH 水位）时选中它并清除显式 flag。之后在同一 revision 内，用户点击频道（含总览）仍固定为 `agent_channel_explicit:true`，其他 Agent 活动、标题更新或面板重启都不抢走；**只有 DSH 真正切换到新 Session（revision 变化，含 ready 空列表的显式清空）时**，面板自动选中新会话并清 explicit，重新进入跟随。Client 仅在 `phase==='ready'` 时发送 `view_ready:true`；空 `pending` 初始化列表不发送，ready 且无主视图会话时服务清空旧 current 并递增 revision；不带 `view_ready` 的旧式 null 仍是 no-op。新会话即使从未来过面板，也会由服务以真实标题创建占位频道。被固定频道消失仍按旧规则回落总览。未获得 DSH 上下文（旧服务/无 DSH 客户端）时仍使用旧回退：未手动选择时选活跃/最近根 Agent，排除子代理并优先 `online:true`、`last_wall_ms`；旧隐式 `"*"` 自动迁移。总览与各频道各自仍保持独立的三格队列，不影响历史存储。
@@ -53,6 +55,6 @@
 ## 6. 当前验证范围
 
 - 服务后端 30 项（`scripts/test_multi_agent_backend.py`）：前述身份/后端回归，加 v1.15 的当前会话与标题同步、revision 只在切换时递增、持久/过滤隔离/未知当前占位、HTTP 鉴权/校验/父子冲突原子回滚，以及停止命令对“已停止”和鉴权失败的区分。
-- 渲染/交互合计 71 项（`scripts/test_panel_motion.py` 28、`scripts/test_multi_agent_render.py` 33、`scripts/test_overlay_dirty_region.py` 10）：前述目录/频道/动画回归，加真实标题优先与人类回退、DSH 切换自动跟随、旧手动 pin 升级接管、同一 revision 内手动固定与标题变化不被抢、跨重启水位、子代理当前会话自动展开，简洁保留窗口/三卡到期/第四张挤出/心跳兜底，以及视觉键与局部 DIB 更新。
-- 插件加载自动启动 10 项（`scripts/test_agent_panel_autostart.mjs`）与 Host/Web Client 会话跟随桥 8 项（`scripts/test_agent_panel_session_follow.mjs`）：loopback/EXE 定位、单次 detached start、健康等待/超时、缺 exe 与 spawn 错误降级、非 loopback 跳过、工具不阻塞；Host 归一化/边界、真实浏览器 payload 构造、去重/重试/切换/ready 与 pending 空列表区分/销毁、受认证路由的转发与拒绝路径、webServer 延迟就绪后再注册路由，以及大量中文会话标题的请求字节预算。
-- 原有回归与新增合计：`test_agent_panel.py` 29、`test_panel_motion.py` 28、`test_overlay_dirty_region.py` 10、`test_panel_watchdog_replay.py` 7、Node `test_agent_panel_watchdog.mjs` 42，加多 Agent 后端 30、多 Agent 渲染 33、自动启动 10、会话跟随桥 8，共 **197 项**。
+- 渲染/交互合计 76 项（`scripts/test_panel_motion.py` 31、`scripts/test_multi_agent_render.py` 35、`scripts/test_overlay_dirty_region.py` 10），覆盖前述目录/频道/动画回归、真实标题优先与人类回退、DSH 切换自动跟随、旧手动 pin 升级接管、同一 revision 内手动固定与标题变化不被抢、跨重启水位、子代理当前会话自动展开、简洁保留窗口/三卡到期/第四张挤出/心跳兜底、游戏模式的心跳筛选与五张退至三张、视觉键与局部 DIB 更新。
+- 插件加载自动启动 10 项（`scripts/test_agent_panel_autostart.mjs`）与 Host/Web Client 会话跟随桥 9 项（`scripts/test_agent_panel_session_follow.mjs`）：loopback/EXE 定位、单次 detached start、健康等待/超时、缺 exe 与 spawn 错误降级、非 loopback 跳过、工具不阻塞；Host 归一化/边界、真实浏览器 payload 构造、无主视图选择时仍同步其他会话与标题、去重/重试/切换/ready 与 pending 空列表区分/销毁、受认证路由的转发与拒绝路径、webServer 延迟就绪后再注册路由，以及大量中文会话标题的请求字节预算。
+- `test_agent_panel.py` 29、`test_panel_motion.py` 31、`test_overlay_dirty_region.py` 10、`test_panel_watchdog_replay.py` 7、Node `test_agent_panel_watchdog.mjs` 42，加多 Agent 后端 30、多 Agent 渲染 35、自动启动 10、会话跟随桥 9，共 **203 项**。

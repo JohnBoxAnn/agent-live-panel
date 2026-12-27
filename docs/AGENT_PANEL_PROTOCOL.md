@@ -2,7 +2,7 @@
 
 本文是其他 Agent、游戏运行时、语音转写器接入独立面板的稳定约定。多 Agent 实现契约见 [MULTI_AGENT_CHANNELS.md](MULTI_AGENT_CHANNELS.md)。
 
-> **当前服务 0.1.0（首个公开版本）**：`/health` 返回 `service:"agent-live-panel"`、`version:"0.1.0"`、`protocol:"agent_panel.v1"`。线路协议名保持 `agent_panel.v1`；`agent_id`、`agent_name`、`parent_agent_id` 与相关读取字段均为向后兼容的 additive 扩展，旧生产者无需改动即可继续发布到 `@legacy`。模式事件由新服务写为 `agent.panel/system.mode`，旧来源 `nitrogen.panel/system.mode` 的事件仍按兼容规则显示。
+> **当前服务 0.1.1**：`/health` 返回 `service:"agent-live-panel"`、`version:"0.1.1"`、`protocol:"agent_panel.v1"`。线路协议名保持 `agent_panel.v1`；`agent_id`、`agent_name`、`parent_agent_id` 与相关读取字段均为向后兼容的 additive 扩展，旧生产者无需改动即可继续发布到 `@legacy`。模式事件由新服务写为 `agent.panel/system.mode`，旧来源 `nitrogen.panel/system.mode` 的事件仍按兼容规则显示。
 
 > **信任边界**：这是本机单用户面板，读写共用一个本机 bearer token。身份和父子字段由写者自报，服务与客户端校验格式、回显和父子一致性，提供的是**可信本机写者之间的逻辑隔离，不是凭证级安全**。持有 token 的写者仍可声明任意合法身份、读取未过滤的全局数据；不要把 `agent_id` 过滤当作授权控制或多租户边界。
 
@@ -142,7 +142,10 @@ Content-Type: application/json
 - **模式筛选**：`debug` 读取最近 9 条公开事件并逐条显示为独立诊断卡片（序号、来源/频道、身份、状态、接收时间、相对时间与换行正文；空间不足时标注剩余字数）；`agent` 与 `concise` 的显示队列规则见下一条。
 - 频道与展示：有多个实际 Agent 频道且当前为 Agent 模式时，控制列在收起、模式按钮下出现第三个本地频道按钮；点击打开按父子树排布的菜单（`*`/全部、根、缩进子级，重名用短 ID 消歧，状态点，每页 5 项分页），模式菜单与频道菜单互斥。只有一个实际频道或旧数据时保持原两按钮、无身份标签的外观。非 Agent 模式不显示频道按钮，只展示对应模式的全局视图。
 - 信息流：正常模式只渲染实际收到的公开消息。Agent 每队列最多三格；**简洁视图最多 3 张**，每张是两行紧凑摘要（仅文字+色调竖条，无标题/Agent 名/年龄行，**保持满对比不随年龄变暗**）。简洁 lane 的有效容量为 **3** 且不设置 Agent 的 12 秒 TTL：未满3张时新消息加入而不会让旧卡立即退出；每次新到达都会把所有非最新旧卡的共享保留截止续到 `now + concise_retention_ms`（默认 **3000ms**）。窗口内入场结束后三张可静止全亮显示；到期时两张旧卡一起进入 `ttl_fading`，1.8 秒淡出后只留最新 1 条并永久保留。若已有3张时第4张到达，才用 240ms `pushed` 快退挤出最旧一张，其余3张仍按新窗口保留。`snapshot_diagnostics.capacity=3`、`concise_retention_ms=3000`。简洁消息的 `age_ms` 不显示也不随时间改变，`LayeredOverlay` 只在 `PanelView` 真正变化时 render/blit，保留静止与空闲时不重复转换提交未变化整帧，但每0.5秒仍会无重绘重新确认置顶；有实质消息时忽略通用运行时心跳，无实质消息时才用它兜底，陈旧语音仍不显示；Debug 保留诊断明细；无数据不画占位。Agent 模式下 `*` 是**独立的完整总览滚动队列**（自带三格/动效/游标），不是各频道拼接；每个 Agent 本地频道从全部可见事件按身份先分流，再有各自独立的三格队列、12 秒满队 TTL、1.8 秒慢淡出、240ms 快退、入场动画与看门狗游标。普通消息年龄取服务原始 `received_wall_ms`，看门狗按上文 occurrence 规则。无归属语音只进总览/相应模式，不硬塞进 Agent 频道；带合法显式身份的任意适配器事件归其自身频道。隐藏频道仍随真实时间推进，切回不重置、不重播，被挤出/过期项不能从旧快照复活；真正切换模式仍按既有 reset/水合语义并保留各频道活跃看门狗恢复锚点。完整的每频道持久化和 v1→v2 迁移见 [MULTI_AGENT_CHANNELS.md](MULTI_AGENT_CHANNELS.md)。
-- 运行时自动兜底与显式汇报是不同记录：看门狗通用 `agent.activity/runtime`（`data.origin:"runtime_watchdog"`、固定文案、短 TTL state）只作活性兜底，不覆盖真实报告正文，也不清空最近报告历史；有真实报告时它是单独携带的候选。仍处于 `holding` 的卡重复接纳只续命，不重播；已进入 `ttl_fading` 的不被刷新复活；被挤出或彻底过期后，下一次刷新按上述规则作为新 occurrence 重新入场，满三格时按同一规则挤出最旧卡。`data.status:"unreported"`（`agent.result`）是真实可见的诚实终态，不伪装 completed。每个 Agent（根和子代理）都通过自己注入的身份发布、拥有自己的频道与看门狗；旧版“只有主 Agent 报告/子代理被忽略”不再适用。`agent.rationale` 仅 Debug 等诊断查看，正常 Agent 流不展示。
+- Agent 模式下，运行时自动兜底与显式汇报是不同记录：看门狗通用 `agent.activity/runtime`（`data.origin:"runtime_watchdog"`、固定文案、短 TTL state）只作活性兜底，不覆盖真实报告正文，也不清空最近报告历史；有真实报告时它是单独携带的候选。仍处于 `holding` 的卡重复接纳只续命，不重播；已进入 `ttl_fading` 的不被刷新复活；被挤出或彻底过期后，下一次刷新按上述规则作为新 occurrence 重新入场，满三格时按同一规则挤出最旧卡。`data.status:"unreported"`（`agent.result`）是真实可见的诚实终态，不伪装 completed。每个 Agent（根和子代理）都通过自己注入的身份发布、拥有自己的频道与看门狗；旧版“只有主 Agent 报告/子代理被忽略”不再适用。`agent.rationale` 仅 Debug 等诊断查看，正常 Agent 流不展示。
+- 启用扩展模式（`--enable-extra-modes`）的本地构建还提供 **`game` 游戏视图**。它只显示全局总览 `*`，按到达顺序合并 `game.*` 与所有 Agent 的公开进度、计划和结果（`agent.activity`、`agent.plan`、`agent.result`）。
+  - 隐藏 `data.origin="runtime_watchdog"` 的普通心跳，空队列也不用心跳兜底。结束心跳（`agent.result` 或 `data.status` 为 `blocked`、`failed`、`error`、`partial`、`completed`、`done`、`unreported`）与显式汇报一样参与排序。
+  - 筛选后最多取最新 5 条，最新 3 张卡片不设期限。其余卡片各自倒计时 12 秒，再用 1.8 秒淡出。满 5 张时再来一条，最旧一张在 240 毫秒内退出。
 
 ## 客户端、CLI 与回显校验
 

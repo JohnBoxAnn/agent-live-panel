@@ -85,7 +85,11 @@ window.__ModuleLoader__.load({
       let usedBytes = utf8ByteLength(JSON.stringify(payload));
       const seen = new Set();
       for (const row of [currentRow, ...ordered]) {
-        if (!row || payload.sessions.length >= MAX_ROWS) break;
+        // Without a main-view selection currentRow is undefined, while
+        // `ordered` still contains every Session. Skip that placeholder
+        // instead of abandoning title sync for the entire list.
+        if (!row) continue;
+        if (payload.sessions.length >= MAX_ROWS) break;
         const entry = rowPayload(row);
         if (!entry || seen.has(entry.agent_id)) continue;
         const entryBytes = utf8ByteLength(JSON.stringify(entry))

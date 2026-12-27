@@ -1,4 +1,4 @@
-"""Three-slot queue motion, real TTL/eviction exits, watchdog reappearance, adaptive side."""
+"""Queue motion, real TTL/eviction exits, watchdog reappearance, adaptive side."""
 from __future__ import annotations
 
 import json
@@ -161,6 +161,61 @@ class MotionQueueTests(unittest.TestCase):
         self.assertEqual(settled.animation_ms, 0)
         self.assertEqual([x.seq for x in settled.messages], [2, 3, 4])
         self.assertEqual(render_panel(settled, width=1320, height=720).size, (1320, 720))
+
+    def test_game_times_only_cards_older_than_the_newest_three_and_pushes_at_five(self):
+        m = FeedMotion()
+        cards = [msg(i) for i in range(1, 7)]
+        game = replace(view(cards[:3]), mode="game")
+        m.update(game, T)
+        self.assertEqual(m.snapshot_diagnostics(T)["capacity"], 5)
+        self.assertTrue(all(e.ttl_deadline_ms is None for e in m.entries))
+
+        m.update(replace(game, messages=tuple(cards[:4])), T + 100)
+        self.assertEqual([e.ttl_deadline_ms for e in m.entries],
+                         [T + 100 + QUEUE_TTL_MS, None, None, None])
+        full = m.update(replace(game, messages=tuple(cards[:5])), T + 500)
+        self.assertEqual([x.seq for x in full.messages], [1, 2, 3, 4, 5])
+        self.assertEqual([e.ttl_deadline_ms for e in m.entries],
+                         [T + 100 + QUEUE_TTL_MS, T + 500 + QUEUE_TTL_MS, None, None, None])
+
+        pushed = m.update(replace(game, messages=tuple(cards[1:])), T + 700)
+        self.assertEqual([x.seq for x in pushed.messages], [2, 3, 4, 5, 6])
+        self.assertEqual([(c.message.seq, c.phase) for c in pushed.motion_cards if c.phase != "holding"],
+                         [(1, "pushed")])
+        m.frame(game, T + 700 + int(FAST_EXIT_MS))
+        self.assertEqual([e.message.seq for e in m.entries], [2, 3, 4, 5, 6])
+        self.assertEqual([e.ttl_deadline_ms for e in m.entries],
+                         [T + 500 + QUEUE_TTL_MS, T + 700 + QUEUE_TTL_MS, None, None, None])
+
+    def test_game_excess_cards_fade_together_then_leave_three_without_deadlines(self):
+        m = FeedMotion()
+        game = replace(view([msg(i) for i in range(1, 6)]), mode="game")
+        m.update(game, T)
+        deadline = T + int(QUEUE_TTL_MS)
+        self.assertEqual(m.frame(game, deadline - 1).motion_cards, ())
+        fading = m.frame(game, deadline)
+        self.assertEqual([c.phase for c in fading.motion_cards],
+                         ["ttl_fading", "ttl_fading", "holding", "holding", "holding"])
+        midway = m.frame(game, deadline + int(SLOW_EXIT_MS / 2))
+        self.assertEqual([c.opacity for c in midway.motion_cards], [0.5, 0.5, 1.0, 1.0, 1.0])
+        settled = m.frame(game, deadline + int(SLOW_EXIT_MS))
+        self.assertEqual([x.seq for x in settled.messages], [3, 4, 5])
+        self.assertTrue(all(e.ttl_deadline_ms is None for e in m.entries))
+        self.assertEqual((m.total_expired, m.total_pushed), (2, 0))
+
+    def test_game_burst_keeps_newest_cards_visible_when_wrapped_text_limits_space(self):
+        for lines, visible in ((1, 5), (2, 4)):
+            with self.subTest(lines=lines):
+                cards = [msg(i, text="\n".join([f"Report {i}"] * lines)) for i in range(1, 6)]
+                game = replace(view(cards), mode="game")
+                motion = FeedMotion()
+                motion.update(game, T)
+                fading = motion.frame(game, T + int(QUEUE_TTL_MS))
+                # At the first fade frame all five are still fully opaque.
+                expected = replace(fading, messages=fading.messages[-visible:], motion_cards=(), animation_ms=0)
+                actual_img = render_panel(fading, width=DEFAULT_OVERLAY_WIDTH, height=DEFAULT_OVERLAY_HEIGHT)
+                expected_img = render_panel(expected, width=DEFAULT_OVERLAY_WIDTH, height=DEFAULT_OVERLAY_HEIGHT)
+                self.assertIsNone(ImageChops.difference(actual_img, expected_img).convert("RGB").getbbox())
 
     def test_oldest_ttl_slow_fade_then_removal_and_next_fill_rearms_ttl(self):
         m = FeedMotion()

@@ -1,4 +1,4 @@
-"""Presentation-only rolling queue motion: 3 slots, TTL slow fade, fast eviction.
+"""Presentation-only rolling queue motion with TTL slow fade and fast eviction.
 
 This module never changes transport events or the service queue. It turns the
 latest public messages into a small animated timeline with real wall-clock
@@ -8,7 +8,8 @@ admitted after being rotated out uses that refresh's occurrence time. Queue
 admission itself is never the age anchor, so restarting the renderer or
 switching modes cannot rewind visible timers. Queue order follows the same
 effective age anchors, so the oldest visible card (watchdog included) is the
-one a new report pushes out and the one that receives TTL when full. A
+one a new report pushes out when full. Game keeps the newest three cards
+without deadlines and can temporarily hold two older cards. A
 still-visible watchdog refresh only refreshes liveness in place; it never
 duplicates or replays the card.
 """
@@ -19,11 +20,12 @@ from typing import Any, Mapping
 
 from .render import (
     ALPHA_FULL_THRESHOLD, ALL_AGENTS, LEGACY_AGENT_ID, MotionCard, PanelMessage, PanelView,
-    is_watchdog_key, message_animation_ms, valid_agent_id,
+    _GAME_MAX_MESSAGES, is_watchdog_key, message_animation_ms, valid_agent_id,
 )
 
 CAPACITY = 3
-QUEUE_TTL_MS = 12_000.0       # oldest card gets a deadline only while 3 slots are full
+GAME_STEADY_CAPACITY = 3
+QUEUE_TTL_MS = 12_000.0
 SLOW_EXIT_MS = 1_800.0        # deadline expiry: gradual fade/collapse
 FAST_EXIT_MS = 240.0          # pushed out by a newer arrival: quick dismiss
 CONCISE_RETENTION_MS = 3_000.0  # older concise cards wait this long after the last arrival
@@ -60,7 +62,7 @@ class FeedMotion:
     def __init__(self, *, capacity: int = CAPACITY, ttl_ms: float = QUEUE_TTL_MS,
                  slow_ms: float = SLOW_EXIT_MS, fast_ms: float = FAST_EXIT_MS,
                  concise_retention_ms: float = CONCISE_RETENTION_MS) -> None:
-        self.capacity = max(1, int(capacity))
+        self._default_capacity = max(1, int(capacity))
         self.ttl_ms, self.slow_ms, self.fast_ms = float(ttl_ms), float(slow_ms), float(fast_ms)
         self.concise_retention_ms = max(0.0, float(concise_retention_ms))
         self.entries: list[_Entry] = []
@@ -85,6 +87,11 @@ class FeedMotion:
         self.total_arrivals = 0
         self.total_pushed = 0
         self.total_expired = 0
+
+    @property
+    def capacity(self) -> int:
+        # update() sets the mode before admitting the first snapshot candidate.
+        return _GAME_MAX_MESSAGES if self._mode == "game" else self._default_capacity
 
     def reset(self) -> None:
         self.entries.clear()
@@ -261,18 +268,17 @@ class FeedMotion:
                                              else float(self._concise_keep_until))
             return
         live = self._live()
-        if len(live) >= self.capacity:
-            oldest = live[0]
-            if oldest.phase == "holding":
-                if oldest.ttl_deadline_ms is None:
-                    oldest.ttl_deadline_ms = float(now) + self.ttl_ms
-            for entry in live[1:]:
-                if entry.phase == "holding":
-                    entry.ttl_deadline_ms = None
-        else:
-            for entry in self.entries:
-                if entry.phase == "holding":
-                    entry.ttl_deadline_ms = None
+        # Agent and Reasoning time only the oldest card when full. Game
+        # starts a separate clock as each card leaves the newest three.
+        steady = GAME_STEADY_CAPACITY if self._mode == "game" else self.capacity - 1
+        excess = len(live) - steady
+        for index, entry in enumerate(live):
+            if entry.phase != "holding":
+                continue
+            if index >= excess:
+                entry.ttl_deadline_ms = None
+            elif entry.ttl_deadline_ms is None:
+                entry.ttl_deadline_ms = now + self.ttl_ms
 
     def _arrive(self, message: PanelMessage, now: float, *, animate: bool = True,
                 age_anchor_ms: int | None = None) -> None:
@@ -318,7 +324,9 @@ class FeedMotion:
     def _advance(self, now: float) -> None:
         for entry in list(self.entries):
             if entry.phase == "holding" and entry.ttl_deadline_ms is not None and now >= entry.ttl_deadline_ms:
-                self._begin_exit(entry, "ttl_fading", now, self.slow_ms)
+                # A delayed game frame may already be past the entire fade.
+                start = entry.ttl_deadline_ms if self._mode == "game" else now
+                self._begin_exit(entry, "ttl_fading", start, self.slow_ms)
         kept: list[_Entry] = []
         for entry in self.entries:
             if entry.phase == "holding" or (now - entry.exit_start_ms) < max(1.0, entry.exit_duration_ms):

@@ -388,11 +388,10 @@ class ModeRenderingAndShellTests(unittest.TestCase):
         self.assertEqual([m.channel for m in aliased_game.messages], ["game.tactics", "game.control"])
 
         game = view_from_snapshot(snap, now_wall_ms=100_000, mode_override="game")
-        self.assertEqual(len(game.messages), 3)
-        self.assertTrue(all(m.channel.startswith("game.") for m in game.messages))
-        self.assertEqual([m.seq for m in game.messages], [1, 2, 3])
-        self.assertNotIn("请继续测试面板模式", " ".join(m.text for m in game.messages))
-        self.assertNotIn("运行实机验收", " ".join(m.text for m in game.messages))
+        self.assertEqual([m.seq for m in game.messages], [2, 3, 4, 5, 8])
+        self.assertEqual([m.channel for m in game.messages],
+                         ["game.strategy", "game.plan", "agent.activity", "agent.plan", "agent.result"])
+        self.assertIsNone(game.watchdog)
 
         concise = view_from_snapshot(snap, now_wall_ms=100_000, mode_override="concise")
         self.assertEqual(self._labels(concise.messages), ["已完成"])

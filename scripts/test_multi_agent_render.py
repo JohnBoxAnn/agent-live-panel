@@ -208,6 +208,28 @@ class IdentityAndDirectoryTests(unittest.TestCase):
         self.assertNotIn("新鲜语音", " ".join(m.text for m in views["agent-A"].messages))
         self.assertIn("新鲜语音", " ".join(m.text for m in views["*"].messages))
 
+    def test_game_hides_watchdog_pulses_even_when_empty_but_keeps_terminal_reports(self):
+        pulses = [
+            event(6, "A", origin="runtime_watchdog", slot="runtime", last_seen=T),
+            event(7, "B", channel="agent.plan", origin="runtime_watchdog"),
+            event(8, source="nitrogen.game", channel="game.action", origin="runtime_watchdog"),
+        ]
+        empty = view_from_snapshot(snapshot(pulses), now_wall_ms=T, mode_override="game")
+        self.assertEqual(empty.messages, ())
+        self.assertIsNone(empty.watchdog)
+
+        reports = [
+            event(1, "A", origin="explicit_report"),
+            event(2, "B", channel="agent.result", origin="runtime_watchdog", status="unreported"),
+            event(3, "A", channel="agent.result", origin="runtime_watchdog", status=""),
+            event(4, "B", origin="runtime_watchdog", status="blocked"),
+            event(5, "A", channel="agent.plan", origin="explicit_report"),
+        ]
+        game = view_from_snapshot(snapshot(reports + pulses), now_wall_ms=T, mode_override="game")
+        self.assertEqual([m.seq for m in game.messages], [1, 2, 3, 4, 5])
+        self.assertEqual(game.messages[1].status, "unreported")
+        self.assertIsNone(game.watchdog)
+
     def test_overview_fallback_and_watchdog_share_one_last_seen_seq_winner(self):
         base = T
         # A has the newer receipt/seq but older last_seen; B has older receipt
@@ -966,6 +988,41 @@ class MultiChannelMotionTests(unittest.TestCase):
         self.assertEqual([m.seq for m in frames["*"].messages], [6, 7, 8],
                          "overview is its own complete newest-three queue")
         self.assertGreaterEqual(len(frames["*"].motion_cards), 4)
+
+    def test_game_overview_hydrates_five_settles_to_three_and_restores_agent_queues(self):
+        events = [
+            event(1, "A"),
+            event(2, "B", channel="agent.plan"),
+            event(3, source="nitrogen.game", channel="game.action", origin=None),
+            event(4, "A"),
+            event(5, source="nitrogen.game", channel="game.control", origin=None),
+            event(6, "B", channel="agent.result", status="completed"),
+            event(7, source="agent.panel", channel="system.mode"),
+        ]
+        snap = snapshot(events[::-1])
+        agent = channel_views_from_snapshot(snap, now_wall_ms=T)
+        cm = ChannelMotion()
+        cm.update_views(agent, T)
+        start = T + 100
+        game = channel_views_from_snapshot(snap, now_wall_ms=start, mode_override="game")
+        self.assertEqual(set(game), {"*"})
+        frames = cm.update_views(game, start)
+        self.assertEqual(set(frames), {"*"})
+        self.assertEqual([m.seq for m in frames["*"].messages], [2, 3, 4, 5, 6])
+        self.assertEqual(cm.snapshot_diagnostics(start)["capacity"], 5)
+
+        # A long gap between frames still counts toward both the TTL and the fade.
+        end = start + int(QUEUE_TTL_MS + SLOW_EXIT_MS)
+        self.assertEqual([m.seq for m in cm.frame_views(end)["*"].messages], [4, 5, 6])
+        self.assertEqual([m.seq for m in cm.update_views(game, end)["*"].messages], [4, 5, 6])
+
+        back = cm.update_views(agent, end + 1)
+        self.assertEqual([m.seq for m in back["*"].messages], [2, 4, 6])
+        self.assertEqual([m.seq for m in back["A"].messages], [1, 4])
+        self.assertEqual([m.seq for m in back["B"].messages], [2, 6])
+        diag = cm.snapshot_diagnostics(end + 1)
+        self.assertEqual(diag["capacity"], 3)
+        self.assertEqual([row["ttl_remaining_ms"] for row in diag["entries"]], [QUEUE_TTL_MS, None, None])
 
     def test_hidden_channel_ttl_ghost_and_entrance_advance_then_switch_never_replays(self):
         base = T

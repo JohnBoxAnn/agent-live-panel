@@ -4,11 +4,11 @@
 
 Agent Live Panel bridge is a third-party plugin for DeepSeek Harness (DSH). As you build a project or process files in batches, an always-on-top overlay shows progress updates and results from your agents. When several agents work in parallel, you can focus on messages from a single subagent.
 
-Both the plugin and the bundled panel are currently at version **0.1.0**, their first public release.
+Both the plugin and the bundled panel are currently at version **0.1.1**. Version 0.1.0 was the first public release; 0.1.1 adds DSH 0.4 compatibility and fixes Session title synchronization when no main-view Session is selected.
 
 [![npm version](https://img.shields.io/npm/v/%40dealcard%2Fdsh-agent-panel?label=npm&style=flat-square)](https://www.npmjs.com/package/@dealcard/dsh-agent-panel)
 [![npm downloads](https://img.shields.io/npm/dm/%40dealcard%2Fdsh-agent-panel?label=npm%20downloads&style=flat-square)](https://www.npmjs.com/package/@dealcard/dsh-agent-panel)
-[![DSH](https://img.shields.io/badge/DSH-%5E0.3.0--rc.5-2563eb?style=flat-square)](package.json)
+[![DSH](https://img.shields.io/badge/DSH-%5E0.3.0--rc.5%20%7C%7C%20%5E0.4.0--rc.1-2563eb?style=flat-square)](package.json)
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4?style=flat-square)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square)](LICENSE)
 
@@ -16,17 +16,26 @@ Both the plugin and the bundled panel are currently at version **0.1.0**, their 
 
 | Component | Version or requirement |
 | --- | --- |
-| DSH plugin | `@dealcard/dsh-agent-panel` 0.1.0 |
-| Bundled panel | `agent-live-panel.exe` 0.1.0 |
-| DeepSeek Harness | `^0.3.0-rc.5`, as specified in [package.json](package.json) |
+| DSH plugin | `@dealcard/dsh-agent-panel` 0.1.1 |
+| Bundled panel | `agent-live-panel.exe` 0.1.1 |
+| DeepSeek Harness | `^0.3.0-rc.5 \|\| ^0.4.0-rc.1`, as specified in [package.json](package.json) |
 | Operating system | Windows 10/11 x64 |
+
+## Compatibility
+
+| DSH version tested | Result |
+| --- | --- |
+| `0.3.0-rc.5` | Installs, boots, and loads in an isolated Web runtime; Session route and watchdog initialization succeed |
+| `0.4.0-rc.1` | Live load; both Agent tools, watchdog, Session route, and Session following work |
+
+`engines.dsh` uses the bounded SemVer union `^0.3.0-rc.5 || ^0.4.0-rc.1`, declaring support only for the 0.3 and 0.4 minor lines; the concrete versions tested are listed above. DSH 0.5.0 and later are rejected until the range is updated after re-verification. We intentionally do not use the open-ended `>0.3.0-rc.5`: under SemVer prerelease rules it rejects `0.4.0-rc.1` itself, while claiming every future stable major and minor version.
 
 ## Installation
 
 On the DSH plugins page, install the plugin by its package name, `@dealcard/dsh-agent-panel`. You can also run the following command in PowerShell. Set `--profile` to the name of your active profile, such as `desktop` for the desktop app or `web` for the web client.
 
 ```powershell
-dsh plugin --profile desktop add "@dealcard/dsh-agent-panel@0.1.0"
+dsh plugin --profile desktop add "@dealcard/dsh-agent-panel@0.1.1"
 ```
 
 Alternatively, ask a DSH agent to call `plugin_manager` with the `install_bundle` action and `target` set to `@dealcard/dsh-agent-panel`. If DSH prompts you to restart, follow the prompt and reopen your session.

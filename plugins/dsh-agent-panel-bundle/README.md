@@ -4,27 +4,36 @@
 
 Agent Live Panel bridge 是 DeepSeek Harness（DSH）的第三方插件。构建项目或批量处理文件时，你可以在置顶浮窗里查看 Agent 发布的进度和结果。多个 Agent 并行工作时，可以单独查看某个子代理的消息。
 
-插件和内置面板的当前版本均为 **0.1.0**，也是首个公开版本。
+插件和内置面板的当前版本均为 **0.1.1**。0.1.0 是首个公开版本；0.1.1 增加 DSH 0.4 兼容并修复没有主视图选中会话时的标题同步。
 
 [![npm version](https://img.shields.io/npm/v/%40dealcard%2Fdsh-agent-panel?label=npm&style=flat-square)](https://www.npmjs.com/package/@dealcard/dsh-agent-panel)
 [![npm downloads](https://img.shields.io/npm/dm/%40dealcard%2Fdsh-agent-panel?label=npm%20downloads&style=flat-square)](https://www.npmjs.com/package/@dealcard/dsh-agent-panel)
-[![DSH](https://img.shields.io/badge/DSH-%5E0.3.0--rc.5-2563eb?style=flat-square)](package.json)
+[![DSH](https://img.shields.io/badge/DSH-%5E0.3.0--rc.5%20%7C%7C%20%5E0.4.0--rc.1-2563eb?style=flat-square)](package.json)
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4?style=flat-square)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square)](LICENSE)
 
 | 项目 | 版本或要求 |
 | --- | --- |
-| DSH 插件 | `@dealcard/dsh-agent-panel` 0.1.0 |
-| 内置面板 | `agent-live-panel.exe` 0.1.0 |
-| DeepSeek Harness | `^0.3.0-rc.5`，见 [package.json](package.json) |
+| DSH 插件 | `@dealcard/dsh-agent-panel` 0.1.1 |
+| 内置面板 | `agent-live-panel.exe` 0.1.1 |
+| DeepSeek Harness | `^0.3.0-rc.5 \|\| ^0.4.0-rc.1`，见 [package.json](package.json) |
 | 操作系统 | Windows 10/11 x64 |
+
+## 兼容性
+
+| 已实测的 DSH 版本 | 验证结果 |
+| --- | --- |
+| `0.3.0-rc.5` | 独立 Web 运行时可安装、启动并加载插件；会话路由与看门狗初始化正常 |
+| `0.4.0-rc.1` | 实时加载；两个 Agent 工具、看门狗、会话路由与会话跟随均正常 |
+
+`engines.dsh` 使用两个有上界的 SemVer 范围 `^0.3.0-rc.5 || ^0.4.0-rc.1`，声明支持的仅是 0.3 与 0.4 次版本线，具体已实测版本见上表；0.5.0 及之后版本会被拒绝，需要重新验证后再更新范围。这里不使用无上界的 `>0.3.0-rc.5`：按 SemVer 预发布规则，它反而不匹配 `0.4.0-rc.1`，却会纳入未来所有稳定的主版本和次版本。
 
 ## 安装
 
 在 DSH 插件页按包名 `@dealcard/dsh-agent-panel` 安装，或在 PowerShell 中运行以下命令。请将 `--profile` 指定为当前使用的配置名，例如桌面端的 `desktop` 或网页版的 `web`。
 
 ```powershell
-dsh plugin --profile desktop add "@dealcard/dsh-agent-panel@0.1.0"
+dsh plugin --profile desktop add "@dealcard/dsh-agent-panel@0.1.1"
 ```
 
 也可以让 DSH Agent 调用 `plugin_manager` 的 `install_bundle`，将 `target` 设为 `@dealcard/dsh-agent-panel`。如果 DSH 提示重启，请按提示操作并重新打开会话。

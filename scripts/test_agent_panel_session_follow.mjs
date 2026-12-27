@@ -23,6 +23,8 @@ assert.equal(PACKAGE_MANIFEST.files.includes('agent-live-panel.exe.sha256'), tru
 assert.equal(PACKAGE_MANIFEST.files.includes('README.en.md'), true, 'the English README must be published');
 assert.equal(PACKAGE_MANIFEST.files.includes('THIRD_PARTY_NOTICES.md'), true, 'third-party notices must be published');
 assert.equal(PACKAGE_MANIFEST.files.includes('licenses'), true, 'third-party license texts must be published');
+assert.equal(PACKAGE_MANIFEST.engines?.dsh, '^0.3.0-rc.5 || ^0.4.0-rc.1',
+  'the DSH support declaration must stay a bounded union of the separately tested minor lines');
 let passed = 0;
 async function test(name, fn) { await fn(); passed += 1; console.log('ok', name); }
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
@@ -138,6 +140,30 @@ await test('client posts the main-view Session, real titles, human fallbacks and
   assert.equal(byId['child-C'].parent_agent_id, 'root-A');
   assert.equal(byId['child-C'].fallback_title, null);
   assert.equal(first.sessions[0].agent_id, 'root-A', 'current row is ordered first');
+  assert.equal(intervals.size, 1);
+});
+
+await test('client keeps syncing other Sessions when no main view is selected', async () => {
+  const calls = [];
+  const { plugin, intervals } = loadClient(async (_url, init) => {
+    calls.push(JSON.parse(init.body));
+    return { ok: true };
+  });
+  const { ctx, setState } = clientContext(clientState(null));
+  plugin.apply(ctx);
+  await flush();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].current_agent_id, null);
+  assert.equal(calls[0].view_ready, true);
+  assert.deepEqual(calls[0].sessions.map((row) => row.agent_id),
+    ['root-A', 'root-B', 'child-C', 'blank-D'],
+    'all Sessions stay present when there is no main-view selection');
+  const renamed = clientState(null);
+  renamed.byId['root-B'].title = '重命名后的会话';
+  setState(renamed);
+  await flush();
+  assert.equal(calls.length, 2, 'a title change still triggers a sync without a selected Session');
+  assert.equal(calls[1].sessions.find((row) => row.agent_id === 'root-B').title, '重命名后的会话');
   assert.equal(intervals.size, 1);
 });
 

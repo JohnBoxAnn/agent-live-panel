@@ -253,7 +253,7 @@ CONTROL_MENU_WIDTH = 68
 CONTROL_MENU_ROW_HEIGHT = 32
 CONTROL_MENU_ROW_GAP = 4
 # The detached controls no longer reserve chrome inside the body. Cards start
-# close to the top edge and use the compact 3-slot rhythm.
+# close to the top edge and use compact spacing.
 FEED_TOP_PADDING = 22
 FEED_BOTTOM_PADDING = 20
 # Horizontal inset of the visible card surface inside the transparent body
@@ -276,7 +276,7 @@ _SOURCE_NAMES = {
 _MAX_SUMMARY_CHARS = 160
 _AGENT_MAX_MESSAGES = 3
 _REASONING_MAX_MESSAGES = 3
-_GAME_MAX_MESSAGES = 3
+_GAME_MAX_MESSAGES = 5
 _CONCISE_MAX_MESSAGES = 1
 _DEBUG_MAX_MESSAGES = 9
 _VOICE_FRESH_MS = 45_000
@@ -652,14 +652,16 @@ def _build_agent_channels(snapshot: Mapping[str, Any],
     return tuple(result)
 
 
-def _is_auto_runtime(event: Mapping[str, Any]) -> bool:
-    data = event.get("data") if isinstance(event.get("data"), dict) else {}
-    return data.get("origin") == "runtime_watchdog"
-
-
 def _status(event: Mapping[str, Any]) -> str:
     data = event.get("data") if isinstance(event.get("data"), dict) else {}
     return str(data.get("status") or "").lower()
+
+
+def _is_watchdog_pulse(event: Mapping[str, Any]) -> bool:
+    """Generic liveness only. Automatic results and terminal statuses are reports."""
+    data = event.get("data") if isinstance(event.get("data"), dict) else {}
+    return (data.get("origin") == "runtime_watchdog" and event.get("channel") != "agent.result"
+            and _status(event) not in _TERMINAL_STATUSES)
 
 
 def _agent_feed(events: list[dict[str, Any]], now_ms: int) -> list[dict[str, Any]]:
@@ -676,16 +678,10 @@ def _agent_feed(events: list[dict[str, Any]], now_ms: int) -> list[dict[str, Any
     automatic: list[dict] = []
     for event in semantic:
         origin = (event.get("data") or {}).get("origin") if isinstance(event.get("data"), dict) else None
-        if origin == "explicit_report":
+        if _is_watchdog_pulse(event):
+            automatic.append(event)
+        elif origin in ("explicit_report", "runtime_watchdog"):
             reports.append(event)
-        elif _is_auto_runtime(event):
-            # Automatic *terminal* outcomes (the honest "未汇报" fallback) are
-            # real visible results. Generic runtime activity pulses are only
-            # liveness and never enter the rolling message queue.
-            if event.get("channel") == "agent.result" or _status(event) in _TERMINAL_STATUSES:
-                reports.append(event)
-            else:
-                automatic.append(event)
     reports.sort(key=lambda e: (_int_field(e, "received_wall_ms"), _int_field(e, "seq")))
     latest_auto = _pick_watchdog(automatic)
     base: list[dict] = []
@@ -727,8 +723,7 @@ def _pick_watchdog(events: list[dict[str, Any]]) -> dict[str, Any] | None:
 def _latest_watchdog_event(events: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Latest generic runtime pulse (not the honest terminal 'unreported')."""
     automatic = [e for e in events if _agent_channel_of(e) is not None
-                 and e.get("channel") in _AGENT_PRIMARY and _is_auto_runtime(e)
-                 and e.get("channel") != "agent.result" and _status(e) not in _TERMINAL_STATUSES]
+                 and e.get("channel") in _AGENT_PRIMARY and _is_watchdog_pulse(e)]
     return _pick_watchdog(automatic)
 
 
@@ -749,7 +744,9 @@ def _selected_events(events: list[dict[str, Any]], mode: str, now_ms: int) -> li
         picked = [e for e in events if e.get("channel") in allowed or _fresh_voice(e, now_ms)]
         return picked[-_REASONING_MAX_MESSAGES:]
     if mode == "game":
-        picked = [e for e in events if str(e.get("channel", "")).startswith("game.")]
+        picked = [e for e in events
+                  if (str(e.get("channel", "")).startswith("game.") or e.get("channel") in _AGENT_PRIMARY)
+                  and e.get("visibility", "public") == "public" and not _is_watchdog_pulse(e)]
         return picked[-_GAME_MAX_MESSAGES:]
     if mode == "concise":
         picked = [e for e in events if e.get("channel") != "agent.rationale"
@@ -758,11 +755,7 @@ def _selected_events(events: list[dict[str, Any]], mode: str, now_ms: int) -> li
         # Concise is a single headline, not a compact version of the full feed.
         # Ignore generic liveness pulses whenever any actual public message is
         # available; keep the heartbeat only as a last-resort empty-state line.
-        substantive = [
-            e for e in picked
-            if not (_is_auto_runtime(e) and e.get("channel") != "agent.result"
-                    and _status(e) not in _TERMINAL_STATUSES)
-        ]
+        substantive = [e for e in picked if not _is_watchdog_pulse(e)]
         return (substantive or picked)[-_CONCISE_MAX_MESSAGES:]
     # Debug is the only diagnostic surface: include everything public, oldest first.
     return events[-_DEBUG_MAX_MESSAGES:]
@@ -775,7 +768,7 @@ def _message_from_event(event: Mapping[str, Any], now_ms: int, *, diagnostic: bo
         return None
     tone, label = _tone_label(event, diagnostic=diagnostic)
     received = int(event.get("received_wall_ms", now_ms))
-    auto_generic = _is_auto_runtime(event) and event.get("channel") != "agent.result" and _status(event) not in _TERMINAL_STATUSES
+    auto_generic = _is_watchdog_pulse(event)
     base_key = str(event.get("event_id") or event.get("seq") or received)
     key = base_key
     agent_id = _event_agent_id(event)
@@ -1937,7 +1930,7 @@ def _baked_timeline_prefix(mode: str, width: int, height: int, prefix: tuple[Pan
 
 @lru_cache(maxsize=256)
 def _natural_card_height(message: PanelMessage, width: int) -> int:
-    """Exact settled height using the compact 3-slot timeline metrics."""
+    """Exact settled height using the compact timeline metrics."""
     body_f = load_font("msyh.ttc", 26)
     text_width = width - 74 - 58
     line_count = sum(len(_wrap_text(paragraph, body_f, text_width)) for paragraph in message.paragraphs)
@@ -2002,10 +1995,8 @@ def _motion_layers(view: PanelView, width: int):
 def _composite_motion_cards(img: Image.Image, view: PanelView, width: int, height: int) -> None:
     """Composite cached cards with real entrance/exit opacity and collapse.
 
-    Agent mode gives its three regular slots their natural height; concise has
-    one resident compact slot. Fast-evicted ghosts share only the leftover
-    space and collapse quickly, so a transient extra layer never clips or
-    pushes a resident card offscreen. Both modes use the same layering engine.
+    Regular cards take their natural height. Fast-evicted ghosts share only
+    the leftover space and collapse quickly.
     """
     layers = _motion_layers(view, width)
     top_limit, bottom_limit, gap = FEED_TOP_PADDING, height - FEED_BOTTOM_PADDING, 10
@@ -2024,6 +2015,11 @@ def _composite_motion_cards(img: Image.Image, view: PanelView, width: int, heigh
             regular_indices.append(index)
     regular_used = sum(allocations[i] for i in regular_indices)
     regular_gaps = max(0, len(regular_indices) - 1) * gap
+    if view.mode == "game":
+        # Match the settled timeline when a burst of wrapped cards won't fit.
+        while len(regular_indices) > 1 and regular_used + regular_gaps > available:
+            regular_used -= allocations.pop(regular_indices.pop(0))
+            regular_gaps -= gap
     pushed_gaps = (len(pushed_indices) + (1 if regular_indices and pushed_indices else 0)) * gap
     share = max(0, available - regular_used - regular_gaps - pushed_gaps)
     if pushed_indices:
