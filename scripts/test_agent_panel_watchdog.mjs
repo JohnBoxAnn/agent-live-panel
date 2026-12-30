@@ -9,7 +9,7 @@ import {
   compactSummary, describeAgent, fallbackAgentName, identify, identityPayload, isPrimaryAgent,
   identityEchoError, isValidAgentId, normalizeAgentName, pulseText,
 } from '../plugins/dsh-agent-panel-bundle/watchdog.js';
-import { apply, availableModes } from '../plugins/dsh-agent-panel-bundle/index.js';
+import { apply, availableModes, inject as pluginInject } from '../plugins/dsh-agent-panel-bundle/index.js';
 
 const settle = async () => { await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); };
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
@@ -1747,6 +1747,92 @@ try {
     } finally {
       process.env.AGENT_PANEL_URL = 'http://127.0.0.1:32178';
       dispose();
+    }
+  });
+
+  await test('plugin keeps tools and watchdog when optional DSH services are unavailable or arrive late', async () => {
+    assert.deepEqual(Array.from(pluginInject), ['tools'], 'only the tools service may be a hard dependency');
+    const logFile = path.join(tempHome, 'plugin_watchdog.log');
+    fs.writeFileSync(logFile, '');
+    const disposers = [];
+    const tools = new Map();
+    const listeners = new Map();
+    const pendingInjections = new Map();
+    const ctx = {
+      tools: { register: (definition) => { tools.set(definition.name, definition); return () => tools.delete(definition.name); } },
+      effect(fn) { const d = fn(); if (typeof d === 'function') disposers.push(d); },
+      on(event, listener) {
+        const list = listeners.get(event) || [];
+        list.push(listener);
+        listeners.set(event, list);
+        return () => { const i = list.indexOf(listener); if (i >= 0) list.splice(i, 1); };
+      },
+      get() { return undefined; },
+      inject(names, callback) { pendingInjections.set(Array.from(names).join(','), callback); return {}; },
+    };
+    apply(ctx, { autoStart: false, startGraceMs: 60000, autoIntervalMs: 60000, heartbeatIntervalMs: 60000, tickMs: 60000 });
+    try {
+      assert.ok(tools.has('agent_panel_publish'));
+      assert.ok(tools.has('agent_panel_mode'));
+      assert.equal(typeof pendingInjections.get('skills'), 'function', 'missing skills service must be awaited, not fatal');
+      assert.equal(typeof pendingInjections.get('systemPrompt'), 'function', 'missing systemPrompt service must be awaited, not fatal');
+      let skillDefinition;
+      const childEffects = [];
+      pendingInjections.get('skills')({
+        get: (name) => name === 'skills' ? { register: (definition) => { skillDefinition = definition; return () => {}; } } : undefined,
+        effect(fn) { const d = fn(); if (typeof d === 'function') childEffects.push(d); },
+      });
+      assert.equal(skillDefinition?.name, 'agent-live-panel');
+      let promptDefinition;
+      pendingInjections.get('systemPrompt')({
+        get: (name) => name === 'systemPrompt' ? { section: (definition) => { promptDefinition = definition; return () => {}; } } : undefined,
+        effect(fn) { const d = fn(); if (typeof d === 'function') childEffects.push(d); },
+      });
+      assert.equal(promptDefinition?.name, 'dsh-agent-panel-public-reporting');
+      assert.equal(promptDefinition?.order, 800);
+
+      const changedShape = {};
+      Object.defineProperty(changedShape, 'agent', { get() { throw new Error('changed event shape'); } });
+      assert.doesNotThrow(() => {
+        for (const listener of listeners.get('agent/status') || []) listener(changedShape);
+      }, 'an event-shape regression must not propagate into DSH dispatch');
+      const log = fs.readFileSync(logFile, 'utf8');
+      assert.match(log, /\[watchdog\] listener_error agent\/status changed event shape/);
+      for (const cleanup of childEffects) { try { cleanup(); } catch {} }
+    } finally {
+      for (const cleanup of disposers) { try { cleanup(); } catch {} }
+    }
+  });
+
+  await test('a failing tool registration is logged without dropping the other tool', async () => {
+    const logFile = path.join(tempHome, 'plugin_watchdog.log');
+    fs.writeFileSync(logFile, '');
+    const disposers = [];
+    const tools = new Map();
+    const ctx = {
+      skills: { register: () => () => {} },
+      systemPrompt: { section: () => () => {} },
+      effect(fn) { const d = fn(); if (typeof d === 'function') disposers.push(d); },
+      on: () => () => {},
+      get() { return undefined; },
+      tools: {
+        register(definition) {
+          if (definition.name === 'agent_panel_publish') throw new Error('schema changed');
+          tools.set(definition.name, definition);
+          return () => tools.delete(definition.name);
+        },
+      },
+    };
+    assert.doesNotThrow(() => {
+      apply(ctx, { autoStart: false, startGraceMs: 60000, autoIntervalMs: 60000, heartbeatIntervalMs: 60000, tickMs: 60000 });
+    });
+    try {
+      assert.equal(tools.has('agent_panel_publish'), false);
+      assert.ok(tools.has('agent_panel_mode'));
+      const log = fs.readFileSync(logFile, 'utf8');
+      assert.match(log, /\[compat\] tool_register_failed agent_panel_publish schema changed/);
+    } finally {
+      for (const cleanup of disposers) { try { cleanup(); } catch {} }
     }
   });
 } finally {

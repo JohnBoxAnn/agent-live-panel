@@ -4,9 +4,9 @@
 
 Agent Live Panel is a standalone Windows desktop app. Its always-on-top overlay shows progress updates, plans, and results from agents and local scripts in real time.
 
-The current version is **0.1.1**; it runs on Windows 10/11 x64. Version 0.1.0 was the first public release.
+The current version is **0.1.2**; it runs on Windows 10/11 x64. Version 0.1.0 was the first public release.
 
-![version](https://img.shields.io/badge/version-0.1.1-2563eb?style=flat-square)
+![version](https://img.shields.io/badge/version-0.1.2-2563eb?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4?style=flat-square)
 [![protocol](https://img.shields.io/badge/protocol-agent__panel.v1-555555?style=flat-square)](docs/AGENT_PANEL_PROTOCOL.md)
@@ -28,7 +28,7 @@ The current version is **0.1.1**; it runs on Windows 10/11 x64. Version 0.1.0 wa
 
 ### Use with DeepSeek Harness (DSH)
 
-To install `@dealcard/dsh-agent-panel` 0.1.1, follow the instructions in the [DSH plugin README](plugins/dsh-agent-panel-bundle/README.en.md) ([简体中文](plugins/dsh-agent-panel-bundle/README.md)). The plugin includes `agent-live-panel.exe` 0.1.1. By default, it starts the panel when it loads or reuses an existing instance.
+To install `@dealcard/dsh-agent-panel` 0.1.2, follow the instructions in the [DSH plugin README](plugins/dsh-agent-panel-bundle/README.en.md) ([简体中文](plugins/dsh-agent-panel-bundle/README.md)). The plugin includes `agent-live-panel.exe` 0.1.2. By default, it starts the panel when it loads or reuses an existing instance.
 
 Agents use `agent_panel_publish` to report progress and `agent_panel_mode` to switch display modes. The bundled `agent-live-panel` skill explains when to send updates and what information is appropriate to share publicly. When you switch sessions in DSH, the panel automatically selects the corresponding channel and displays the session title.
 

@@ -2,7 +2,7 @@
 
 本文是其他 Agent、游戏运行时、语音转写器接入独立面板的稳定约定。多 Agent 实现契约见 [MULTI_AGENT_CHANNELS.md](MULTI_AGENT_CHANNELS.md)。
 
-> **当前服务 0.1.1**：`/health` 返回 `service:"agent-live-panel"`、`version:"0.1.1"`、`protocol:"agent_panel.v1"`。线路协议名保持 `agent_panel.v1`；`agent_id`、`agent_name`、`parent_agent_id` 与相关读取字段均为向后兼容的 additive 扩展，旧生产者无需改动即可继续发布到 `@legacy`。模式事件由新服务写为 `agent.panel/system.mode`，旧来源 `nitrogen.panel/system.mode` 的事件仍按兼容规则显示。
+> **当前服务 0.1.2**：`/health` 返回 `service:"agent-live-panel"`、`version:"0.1.2"`、`protocol:"agent_panel.v1"`。线路协议名保持 `agent_panel.v1`；`agent_id`、`agent_name`、`parent_agent_id` 与相关读取字段均为向后兼容的 additive 扩展，旧生产者无需改动即可继续发布到 `@legacy`。模式事件由新服务写为 `agent.panel/system.mode`，旧来源 `nitrogen.panel/system.mode` 的事件仍按兼容规则显示。
 
 > **信任边界**：这是本机单用户面板，读写共用一个本机 bearer token。身份和父子字段由写者自报，服务与客户端校验格式、回显和父子一致性，提供的是**可信本机写者之间的逻辑隔离，不是凭证级安全**。持有 token 的写者仍可声明任意合法身份、读取未过滤的全局数据；不要把 `agent_id` 过滤当作授权控制或多租户边界。
 

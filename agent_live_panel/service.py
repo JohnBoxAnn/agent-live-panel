@@ -25,7 +25,7 @@ from .modes import available_modes
 from .store import PanelStore
 
 SERVICE_NAME = "agent-live-panel"
-SERVICE_VERSION = "0.1.1"
+SERVICE_VERSION = "0.1.2"
 DEFAULT_PORT = 32178
 DEFAULT_MODE = "agent"
 PRESENCE_TTL_MS = 5000

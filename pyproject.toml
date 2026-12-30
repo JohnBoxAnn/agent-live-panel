@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-live-panel"
-version = "0.1.1"
+version = "0.1.2"
 description = "Standalone local Agent Live Panel: authenticated loopback event bus, persistent feed, layered Windows renderer and DSH bridge."
 readme = { file = "README.md", content-type = "text/markdown" }
 license = "Apache-2.0"

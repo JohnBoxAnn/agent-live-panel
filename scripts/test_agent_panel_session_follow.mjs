@@ -23,8 +23,10 @@ assert.equal(PACKAGE_MANIFEST.files.includes('agent-live-panel.exe.sha256'), tru
 assert.equal(PACKAGE_MANIFEST.files.includes('README.en.md'), true, 'the English README must be published');
 assert.equal(PACKAGE_MANIFEST.files.includes('THIRD_PARTY_NOTICES.md'), true, 'third-party notices must be published');
 assert.equal(PACKAGE_MANIFEST.files.includes('licenses'), true, 'third-party license texts must be published');
-assert.equal(PACKAGE_MANIFEST.engines?.dsh, '^0.3.0-rc.5 || ^0.4.0-rc.1',
-  'the DSH support declaration must stay a bounded union of the separately tested minor lines');
+assert.equal(PACKAGE_MANIFEST.engines?.dsh, '>=0.3.0-rc.5',
+  'the DSH requirement must keep only a lower bound so future DSH releases are not blocked by metadata');
+assert.equal(PACKAGE_MANIFEST.peerDependencies, undefined,
+  'no DSH peer requirement may reintroduce a gate once engines.dsh is intentionally open-ended');
 let passed = 0;
 async function test(name, fn) { await fn(); passed += 1; console.log('ok', name); }
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };

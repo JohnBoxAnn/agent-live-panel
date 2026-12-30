@@ -8,7 +8,7 @@ import {
 import { autoStartPanel, isLoopbackPanelUrl } from './autostart.js';
 
 export const name = 'dsh-agent-panel';
-export const inject = ['tools', 'systemPrompt', 'skills'];
+export const inject = ['tools'];
 
 const SKILL_TEXT = fs.readFileSync(new URL('./skills/agent-live-panel/SKILL.md', import.meta.url), 'utf8');
 const PUBLIC_MODES = Object.freeze(['debug', 'agent', 'concise']);
@@ -52,6 +52,52 @@ function logWatchdog(line) {
     try { if (fs.statSync(file).size > 262144) fs.truncateSync(file, 0); } catch {}
     fs.appendFileSync(file, String(line) + '\n', 'utf8');
   } catch {}
+}
+
+/**
+ * Treat an optional DSH service as best-effort. A missing service may appear
+ * later (waited through Cordis injection); a changed method is logged without
+ * preventing the tools, watchdog, route, or panel autostart from loading.
+ */
+function withOptionalService(ctx, name, register) {
+  const resolve = (owner) => {
+    try {
+      if (owner && typeof owner.get === 'function') {
+        const service = owner.get(name);
+        if (service) return service;
+      }
+    } catch { /* optional service */ }
+    try { return owner ? owner[name] : undefined; } catch { return undefined; }
+  };
+  const safelyRegister = (service, owner) => {
+    try {
+      register(service, owner);
+    } catch (error) {
+      logWatchdog(`[compat] optional_service_setup_error ${name} ${String(error && error.message || error)}`);
+    }
+  };
+  const service = resolve(ctx);
+  if (service) {
+    safelyRegister(service, ctx);
+    return;
+  }
+  if (typeof ctx.inject === 'function') {
+    try {
+      ctx.inject([name], (serviceCtx) => {
+        const late = resolve(serviceCtx);
+        if (!late) {
+          logWatchdog(`[compat] optional_service_unavailable ${name}`);
+          return;
+        }
+        safelyRegister(late, serviceCtx);
+      });
+      return;
+    } catch (error) {
+      logWatchdog(`[compat] optional_service_wait_error ${name} ${String(error && error.message || error)}`);
+      return;
+    }
+  }
+  logWatchdog(`[compat] optional_service_unavailable ${name}`);
 }
 
 async function postJson(pathname, payload, timeoutMs = 2500) {
@@ -228,24 +274,40 @@ export function apply(ctx, config = {}) {
   installSessionContextRoute(ctx);
   const selectableModes = availableModes();
   // Bundle-owned runtime skill: discoverable and loadable on demand by the agent.
-  const removeSkill = ctx.skills.register({
-    name: 'agent-live-panel',
-    description: 'How to publish concise public progress to the independent Agent Live Panel, choose/release viewing modes, and respect its privacy boundaries.',
-    whenToUse: 'Use for substantive multi-step work when reporting to the Agent Live Panel, choosing a display mode, or integrating public event streams.',
-    content: SKILL_TEXT,
-    source: 'bundled',
-    invocation: { modelInvocable: true, userInvocable: true },
+  withOptionalService(ctx, 'skills', (skills, owner) => {
+    if (!skills || typeof skills.register !== 'function') {
+      logWatchdog('[compat] skills_register_unavailable');
+      return;
+    }
+    const removeSkill = skills.register({
+      name: 'agent-live-panel',
+      description: 'How to publish concise public progress to the independent Agent Live Panel, choose/release viewing modes, and respect its privacy boundaries.',
+      whenToUse: 'Use for substantive multi-step work when reporting to the Agent Live Panel, choosing a display mode, or integrating public event streams.',
+      content: SKILL_TEXT,
+      source: 'bundled',
+      invocation: { modelInvocable: true, userInvocable: true },
+    });
+    if (typeof removeSkill === 'function') {
+      owner.effect(() => () => { try { removeSkill(); } catch {} });
+    }
   });
-  ctx.effect(() => () => { try { removeSkill(); } catch {} });
 
   // The prompt asks for meaningful narrative. Runtime observation below makes
   // sure silence/forgetting is visible instead of trusting willpower alone.
-  const removeReminder = ctx.systemPrompt.section({
-    name: 'dsh-agent-panel-public-reporting',
-    order: 800,
-    text: 'PUBLIC AGENT PANEL REPORTING — the panel is a live information stream, keep it moving with genuinely new public information. The runtime watchdog provides a stable generic fallback and a heartbeat, but only you can report what is actually being learned or done. Without waiting for the user: (1) At the start of every substantive task—including a new bug-fix/verification follow-up—publish status="in_progress" BEFORE the first tool when possible. Do not reuse the previous task\'s completed state. (2) Publish another short update roughly every 2–4 meaningful tool steps or about every 15–20 seconds while work continues, and whenever there is a new finding, milestone, blocker, approach change, or you begin a long verification. Do not publish every tiny tool call or repeat yourself just to fill time: identical public content within the recent history window is hashed and deduplicated by the service, so repeating it will not create a new event. Never pad updates with timestamps, elapsed/uptime counters, “已持续 N 秒”, tick numbers or other always-changing metadata to pretend something is new. Time is the panel service\'s job; it already shows relative hints like “12 秒前”. (3) Keep every update to 1–2 short sentences, ideally ≤80 Chinese characters, hard-capped at 160 characters. State the useful result or next action in plain present-tense Chinese; omit headings, status prefixes, raw logs, channel/tool names, tool arguments, secrets and private reasoning. (4) When finished publish status="completed" with a concise outcome summary; use status="partial" with what remains or status="blocked" with the concrete blocker when appropriate. The panel shows only recent actual messages in arrival order. (5) A publish failure is only a reporting failure: continue the task and mention it if relevant. Never undo work because publishing failed.',
+  withOptionalService(ctx, 'systemPrompt', (systemPrompt, owner) => {
+    if (!systemPrompt || typeof systemPrompt.section !== 'function') {
+      logWatchdog('[compat] system_prompt_unavailable');
+      return;
+    }
+    const removeReminder = systemPrompt.section({
+      name: 'dsh-agent-panel-public-reporting',
+      order: 800,
+      text: 'PUBLIC AGENT PANEL REPORTING — the panel is a live information stream, keep it moving with genuinely new public information. The runtime watchdog provides a stable generic fallback and a heartbeat, but only you can report what is actually being learned or done. Without waiting for the user: (1) At the start of every substantive task—including a new bug-fix/verification follow-up—publish status="in_progress" BEFORE the first tool when possible. Do not reuse the previous task\'s completed state. (2) Publish another short update roughly every 2–4 meaningful tool steps or about every 15–20 seconds while work continues, and whenever there is a new finding, milestone, blocker, approach change, or you begin a long verification. Do not publish every tiny tool call or repeat yourself just to fill time: identical public content within the recent history window is hashed and deduplicated by the service, so repeating it will not create a new event. Never pad updates with timestamps, elapsed/uptime counters, “已持续 N 秒”, tick numbers or other always-changing metadata to pretend something is new. Time is the panel service\'s job; it already shows relative hints like “12 秒前”. (3) Keep every update to 1–2 short sentences, ideally ≤80 Chinese characters, hard-capped at 160 characters. State the useful result or next action in plain present-tense Chinese; omit headings, status prefixes, raw logs, channel/tool names, tool arguments, secrets and private reasoning. (4) When finished publish status="completed" with a concise outcome summary; use status="partial" with what remains or status="blocked" with the concrete blocker when appropriate. The panel shows only recent actual messages in arrival order. (5) A publish failure is only a reporting failure: continue the task and mention it if relevant. Never undo work because publishing failed.',
+    });
+    if (typeof removeReminder === 'function') {
+      owner.effect(() => () => { try { removeReminder(); } catch {} });
+    }
   });
-  ctx.effect(() => () => { try { removeReminder(); } catch {} });
 
   const getSubagents = () => {
     try {
@@ -271,7 +333,16 @@ export function apply(ctx, config = {}) {
   const watchDisposers = [];
   const attach = (eventName, listener) => {
     try {
-      const dispose = ctx.on(eventName, listener);
+      const dispose = ctx.on(eventName, (...args) => {
+        try {
+          const result = listener(...args);
+          if (result && typeof result.then === 'function') {
+            result.catch((error) => logWatchdog(`[watchdog] listener_error ${eventName} ${String(error && error.message || error)}`));
+          }
+        } catch (error) {
+          logWatchdog(`[watchdog] listener_error ${eventName} ${String(error && error.message || error)}`);
+        }
+      });
       watchDisposers.push(dispose);
       logWatchdog(`[watchdog] listening ${eventName}`);
     } catch (error) {
@@ -296,7 +367,26 @@ export function apply(ctx, config = {}) {
     logWatchdog(`[watchdog] discover_error ${String(error && error.message || error)}`);
   }
 
-  const dispose = ctx.tools.register({
+  const registerTool = (definition) => {
+    let tools;
+    try { tools = typeof ctx.get === 'function' ? ctx.get('tools') : undefined; } catch {}
+    if (!tools) { try { tools = ctx.tools; } catch {} }
+    const toolName = String(definition && definition.name || 'unknown');
+    if (!tools || typeof tools.register !== 'function') {
+      logWatchdog(`[compat] tool_unavailable ${toolName}`);
+      return;
+    }
+    try {
+      const dispose = tools.register(definition);
+      if (typeof dispose === 'function') {
+        ctx.effect(() => () => { try { dispose(); } catch {} });
+      }
+    } catch (error) {
+      logWatchdog(`[compat] tool_register_failed ${toolName} ${String(error && error.message || error)}`);
+    }
+  };
+
+  registerTool({
     name: 'agent_panel_publish',
     description: 'Publish a concise PUBLIC update to the independent Agent Live Panel information stream. Call at task start (including follow-up fixes), about every 2–4 meaningful steps or 15–20 seconds, at findings/plan changes, and at completion, but only when there is genuinely new public content. One or two plain sentences, ideally ≤80 Chinese chars; longer text is condensed at a natural boundary. Never include elapsed/uptime/timestamps or changing counters; the service computes relative time and hash-deduplicates identical recent content (response deduplicated:true means no new event was created). Never expose private reasoning or credentials.',
     parameters: {
@@ -388,10 +478,9 @@ export function apply(ctx, config = {}) {
     },
     isConcurrencySafe: () => true,
   });
-  ctx.effect(() => () => { try { dispose(); } catch {} });
 
   // Mode request/release is a separate explicit public control capability.
-  const disposeMode = ctx.tools.register({
+  registerTool({
     name: 'agent_panel_mode',
     description: selectableModes.includes('game')
       ? 'Request, release, or inspect live viewing modes of the independent Agent Live Panel. Requests are leases: latest live request wins, release falls back to earlier still-live requests or default agent. Use game mode while game control is active; reasoning shows public strategy/tactical intent and fresh voice (not private thoughts); concise is for brief updates; debug is for diagnostics only.'
@@ -435,5 +524,4 @@ export function apply(ctx, config = {}) {
     },
     isConcurrencySafe: () => true,
   });
-  ctx.effect(() => () => { try { disposeMode(); } catch {} });
 }

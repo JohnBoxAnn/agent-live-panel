@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tag", help="release tag to verify, for example v0.1.1")
+    parser.add_argument("--tag", help="release tag to verify, for example v0.1.2")
     args = parser.parse_args(argv)
 
     service_text = (ROOT / "agent_live_panel" / "service.py").read_text(encoding="utf-8")

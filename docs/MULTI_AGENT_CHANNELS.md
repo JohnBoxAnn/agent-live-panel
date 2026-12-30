@@ -1,6 +1,6 @@
-# 多 Agent 身份、父子关系与频道切换（当前服务 0.1.1）
+# 多 Agent 身份、父子关系与频道切换（当前服务 0.1.2）
 
-> **状态：已实现。** 当前服务版本 `0.1.1`，DSH 插件版本 `0.1.1`；协议名仍是 `agent_panel.v1`，身份字段均为向后兼容的 additive 扩展。线路细节以 [AGENT_PANEL_PROTOCOL.md](AGENT_PANEL_PROTOCOL.md) 为准。当前测试清单共 **203 项**（Python 142：29+31+10+7+30+35；Node 61=看门狗 42+自动启动 10+会话跟随桥 9）。
+> **状态：已实现。** 当前服务版本 `0.1.2`，DSH 插件版本 `0.1.2`；协议名仍是 `agent_panel.v1`，身份字段均为向后兼容的 additive 扩展。线路细节以 [AGENT_PANEL_PROTOCOL.md](AGENT_PANEL_PROTOCOL.md) 为准。当前测试清单共 **205 项**（Python 142：29+31+10+7+30+35；Node 63=看门狗 44+自动启动 10+会话跟随桥 9）。
 >
 > **信任边界：** 这是本机可信写者之间的逻辑隔离，不是凭证级安全。所有人共用本机 bearer token，持有者可声明任意合法身份、读取全局数据；服务校验格式、回显及父子一致性，但不提供多租户授权。
 
@@ -57,4 +57,4 @@
 - 服务后端 30 项（`scripts/test_multi_agent_backend.py`）：前述身份/后端回归，加 v1.15 的当前会话与标题同步、revision 只在切换时递增、持久/过滤隔离/未知当前占位、HTTP 鉴权/校验/父子冲突原子回滚，以及停止命令对“已停止”和鉴权失败的区分。
 - 渲染/交互合计 76 项（`scripts/test_panel_motion.py` 31、`scripts/test_multi_agent_render.py` 35、`scripts/test_overlay_dirty_region.py` 10），覆盖前述目录/频道/动画回归、真实标题优先与人类回退、DSH 切换自动跟随、旧手动 pin 升级接管、同一 revision 内手动固定与标题变化不被抢、跨重启水位、子代理当前会话自动展开、简洁保留窗口/三卡到期/第四张挤出/心跳兜底、游戏模式的心跳筛选与五张退至三张、视觉键与局部 DIB 更新。
 - 插件加载自动启动 10 项（`scripts/test_agent_panel_autostart.mjs`）与 Host/Web Client 会话跟随桥 9 项（`scripts/test_agent_panel_session_follow.mjs`）：loopback/EXE 定位、单次 detached start、健康等待/超时、缺 exe 与 spawn 错误降级、非 loopback 跳过、工具不阻塞；Host 归一化/边界、真实浏览器 payload 构造、无主视图选择时仍同步其他会话与标题、去重/重试/切换/ready 与 pending 空列表区分/销毁、受认证路由的转发与拒绝路径、webServer 延迟就绪后再注册路由，以及大量中文会话标题的请求字节预算。
-- `test_agent_panel.py` 29、`test_panel_motion.py` 31、`test_overlay_dirty_region.py` 10、`test_panel_watchdog_replay.py` 7、Node `test_agent_panel_watchdog.mjs` 42，加多 Agent 后端 30、多 Agent 渲染 35、自动启动 10、会话跟随桥 9，共 **203 项**。
+- `test_agent_panel.py` 29、`test_panel_motion.py` 31、`test_overlay_dirty_region.py` 10、`test_panel_watchdog_replay.py` 7、Node `test_agent_panel_watchdog.mjs` 44，加多 Agent 后端 30、多 Agent 渲染 35、自动启动 10、会话跟随桥 9，共 **205 项**。

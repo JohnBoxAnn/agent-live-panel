@@ -4,9 +4,9 @@
 
 Agent Live Panel 是一款独立运行的 Windows 桌面面板。它通过置顶浮窗实时显示 Agent 和本地脚本发布的进度、计划和结果。
 
-当前版本为 **0.1.1**，适用于 Windows 10/11 x64；0.1.0 是首个公开版本。
+当前版本为 **0.1.2**，适用于 Windows 10/11 x64；0.1.0 是首个公开版本。
 
-![version](https://img.shields.io/badge/version-0.1.1-2563eb?style=flat-square)
+![version](https://img.shields.io/badge/version-0.1.2-2563eb?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4?style=flat-square)
 [![protocol](https://img.shields.io/badge/protocol-agent__panel.v1-555555?style=flat-square)](docs/AGENT_PANEL_PROTOCOL.md)
@@ -26,7 +26,7 @@ Agent Live Panel 是一款独立运行的 Windows 桌面面板。它通过置顶
 
 ### 在 DSH 中使用
 
-DeepSeek Harness（DSH）用户可参考 [DSH 插件 README](plugins/dsh-agent-panel-bundle/README.md) 安装 `@dealcard/dsh-agent-panel` 0.1.1。插件内置 `agent-live-panel.exe` 0.1.1，默认在加载时启动面板或复用已运行的实例。
+DeepSeek Harness（DSH）用户可参考 [DSH 插件 README](plugins/dsh-agent-panel-bundle/README.md) 安装 `@dealcard/dsh-agent-panel` 0.1.2。插件内置 `agent-live-panel.exe` 0.1.2，默认在加载时启动面板或复用已运行的实例。
 
 Agent 可以用 `agent_panel_publish` 汇报进度，用 `agent_panel_mode` 切换显示模式。内置的 `agent-live-panel` 技能说明了何时汇报、哪些信息适合公开。切换 DSH 会话时，面板会自动切换到对应的频道并显示会话标题。
 
